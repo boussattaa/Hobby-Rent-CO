@@ -4,16 +4,29 @@ import Image from 'next/image';
 import { createClient } from '@/utils/supabase/server';
 
 export async function generateMetadata({ params }) {
-    const data = DESTINATIONS[params.slug];
+    const { slug } = await params;
+    const data = DESTINATIONS[slug];
     if (!data) return { title: 'Destination Not Found' };
+    const canonicalUrl = `https://www.hobbyrent.com/destinations/${slug}`;
     return {
         title: data.title,
         description: data.description,
+        alternates: {
+            canonical: canonicalUrl,
+        },
+        openGraph: {
+            title: data.title,
+            description: data.description,
+            url: canonicalUrl,
+            siteName: 'HobbyRent',
+            type: 'website',
+        },
     };
 }
 
 export default async function DestinationPage({ params }) {
-    const data = DESTINATIONS[params.slug];
+    const { slug } = await params;
+    const data = DESTINATIONS[slug];
 
     if (!data) {
         return (
@@ -24,7 +37,7 @@ export default async function DestinationPage({ params }) {
         );
     }
 
-    const supabase = createClient();
+    const supabase = await createClient();
 
     // Filter dynamically by category and location keyword
     let query = supabase.from('items').select('*').eq('category', data.filter.category);
@@ -39,7 +52,7 @@ export default async function DestinationPage({ params }) {
         '@type': 'CollectionPage',
         name: data.heading,
         description: data.description,
-        url: `https://hobbyrent-eta.vercel.app/destinations/${params.slug}`,
+        url: `https://www.hobbyrent.com/destinations/${slug}`,
         about: {
             '@type': 'Place',
             name: data.filter.location,

@@ -29,8 +29,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.log
 build*.txt
-build*.log
 
 # scratch
 /scratch/
@@ -48,5 +48,5 @@ build*.log
 next-env.d.ts
 
 # Playwright
-/playwright-report
-/test-results
+playwright-report/
+test-results/

@@ -1,15 +1,30 @@
 import { createClient } from '@supabase/supabase-js';
+import { createClient as createServerClient } from '@/utils/supabase/server';
 import { NextResponse } from 'next/server';
 import { sendEmail, rentalReminderRenterHtml, rentalReminderOwnerHtml } from '@/utils/resend';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
-    // Check for authorization (Optional: Add a CRON_SECRET check here)
-    // const authHeader = request.headers.get('authorization');
-    // if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    //   return new Response('Unauthorized', { status: 401 });
-    // }
+    const authHeader = request.headers.get('authorization');
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    const hasValidCronSecret = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+
+    if (!hasValidCronSecret) {
+        const serverSupabase = await createServerClient();
+        const { data: { user } } = await serverSupabase.auth.getUser();
+        if (!user) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        const { data: profile } = await serverSupabase
+            .from('profiles')
+            .select('is_admin')
+            .eq('id', user.id)
+            .single();
+        if (!profile?.is_admin) {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
+    }
 
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
         return NextResponse.json({ error: 'Missing Service Role Key' }, { status: 500 });

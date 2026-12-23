@@ -4,21 +4,27 @@ import { DESTINATIONS } from './destinations/data'
 export const revalidate = 3600 // Revalidate every hour
 
 export default async function sitemap() {
-    const supabase = await createClient()
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.hobbyrent.com'
+    const baseUrl = 'https://www.hobbyrent.com'
 
-    // Fetch high priority listings
-    const { data: listings } = await supabase
-        .from('items')
-        .select('id, created_at')
-        .limit(1000)
+    let listingUrls = []
+    if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+        try {
+            const supabase = await createClient()
+            const { data: listings } = await supabase
+                .from('items')
+                .select('id, created_at')
+                .limit(1000)
 
-    const listingUrls = listings?.map((listing) => ({
-        url: `${baseUrl}/item/${listing.id}`,
-        lastModified: new Date(listing.created_at),
-        changeFrequency: 'weekly',
-        priority: 0.8,
-    })) || []
+            listingUrls = listings?.map((listing) => ({
+                url: `${baseUrl}/item/${listing.id}`,
+                lastModified: new Date(listing.created_at),
+                changeFrequency: 'weekly',
+                priority: 0.8,
+            })) || []
+        } catch {
+            listingUrls = []
+        }
+    }
 
     const destinationUrls = Object.keys(DESTINATIONS).map((slug) => ({
         url: `${baseUrl}/destinations/${slug}`,

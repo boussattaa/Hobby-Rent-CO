@@ -6,10 +6,20 @@ export async function POST(request) {
     const isStripePaused = !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.startsWith('sk_test_dummy');
     const supabase = await createClient();
 
-    // Check if user is logged in (admin check would go here in production)
+    // Verify admin access
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('is_admin')
+        .eq('id', user.id)
+        .single();
+
+    if (!profile?.is_admin) {
+        return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
     }
 
     try {

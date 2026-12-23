@@ -13,9 +13,23 @@ export async function generateMetadata({ params }) {
         .eq('id', id)
         .single();
 
+    const canonicalUrl = `https://www.hobbyrent.com/user/${id}`;
+    const title = profile ? `${profile.first_name}'s Profile | HobbyRent` : 'User Profile | HobbyRent';
+    const description = profile ? `View ${profile.first_name}'s listings and profile on HobbyRent` : 'User profile on HobbyRent';
+
     return {
-        title: profile ? `${profile.first_name}'s Profile | HobbyRent` : 'User Profile | HobbyRent',
-        description: profile ? `View ${profile.first_name}'s listings and profile on HobbyRent` : 'User profile on HobbyRent'
+        title,
+        description,
+        alternates: {
+            canonical: canonicalUrl,
+        },
+        openGraph: {
+            title,
+            description,
+            url: canonicalUrl,
+            siteName: 'HobbyRent',
+            type: 'profile',
+        },
     };
 }
 

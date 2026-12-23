@@ -88,7 +88,7 @@ export function welcomeEmailHtml(firstName) {
                 </ul>
                 <p><strong>Next step:</strong> Get verified to start listing your gear!</p>
                 <center>
-                    <a href="https://hobbyrent.com/verify" class="button">Verify Your Account →</a>
+                    <a href="https://www.hobbyrent.com/verify" class="button">Verify Your Account →</a>
                 </center>
             </div>
             <div class="footer">
@@ -129,7 +129,7 @@ export function messageNotificationHtml(senderName, itemName, messagePreview) {
                     "${messagePreview}"
                 </div>
                 <center>
-                    <a href="https://hobbyrent.com/messages" class="button">View Message →</a>
+                    <a href="https://www.hobbyrent.com/messages" class="button">View Message →</a>
                 </center>
             </div>
             <div class="footer">

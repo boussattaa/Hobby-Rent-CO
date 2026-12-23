@@ -62,9 +62,9 @@ export async function POST(request) {
         const safeTitle = escapeHtml(booking.items?.title || 'Gear Rental');
         const safeStatus = escapeHtml(booking.status || 'updated');
         const baseUrl =
-            process.env.NEXT_PUBLIC_BASE_URL ||
             process.env.NEXT_PUBLIC_SITE_URL ||
-            'https://hobby-rent-co.vercel.app';
+            process.env.NEXT_PUBLIC_BASE_URL ||
+            'https://www.hobbyrent.com';
 
         let recipientId;
         let subject;
