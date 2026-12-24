@@ -3,9 +3,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 
-export default function ListingCard({ item }) {
+export default function ListingCard({ item, tripDays = 1 }) {
     // Ensure numeric price
     const price = Number(item.price);
+    const days = Math.max(1, Number(tripDays) || 1);
+    const weekendDiscount = days >= 3 ? 0.12 : 0;
+    const tripEst = Math.round(price * days * (1 - weekendDiscount));
 
     // Dynamic image source with fallback if URL fails to load
     const initialImage = item.image_url || item.image || '/images/hero-main.jpg';
@@ -19,6 +22,7 @@ export default function ListingCard({ item }) {
                     alt={item.name}
                     fill
                     sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                    className="card-img"
                     style={{ objectFit: 'cover' }}
                     onError={() => setImgSrc('/images/hero-main.jpg')}
                 />
@@ -27,6 +31,7 @@ export default function ListingCard({ item }) {
                         <span>⚡ Instant Book</span>
                     </div>
                 )}
+                <div className="verified-pill">✓ ID-Verified</div>
             </div>
             <div className="card-details">
                 <div className="card-header">
@@ -34,8 +39,16 @@ export default function ListingCard({ item }) {
                     <span className="price">${price}<span className="unit">/day</span></span>
                 </div>
                 <p className="location">📍 {item.location || 'Meridian, ID'}</p>
+                {days > 1 && (
+                    <p className="trip-est">
+                        {days}-day trip est: <strong>${tripEst}</strong>
+                        {weekendDiscount > 0 ? ' (Weekend savings!)' : ''}
+                    </p>
+                )}
                 <div className="card-footer">
-                    <button className="btn btn-primary full-width">Rent Now</button>
+                    <span className="btn btn-primary full-width" style={{ display: 'inline-flex', justifyContent: 'center' }}>
+                        View &amp; Book
+                    </span>
                 </div>
             </div>
 
@@ -43,24 +56,56 @@ export default function ListingCard({ item }) {
                 .listing-card {
                     background: white;
                     border: 1px solid var(--border-color);
-                    border-radius: 16px;
+                    border-radius: 18px;
                     overflow: hidden;
                     text-decoration: none;
                     color: var(--text-primary);
-                    transition: transform 0.2s, box-shadow 0.2s;
+                    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, border-color 0.22s ease;
                     display: flex;
                     flex-direction: column;
                     height: 100%;
                 }
-                .listing-card:hover {
-                    transform: translateY(-4px);
-                    box-shadow: 0 12px 24px rgba(0,0,0,0.08);
+                @media (prefers-reduced-motion: no-preference) {
+                    .listing-card:hover {
+                        transform: translateY(-6px);
+                        box-shadow: 0 18px 34px rgba(15, 23, 42, 0.11);
+                        border-color: #10b981;
+                    }
+                    .listing-card:hover :global(.card-img) {
+                        transform: scale(1.04);
+                    }
+                }
+                :global(.card-img) {
+                    transition: transform 0.35s ease;
                 }
 
                 .card-image-wrapper {
                     position: relative;
-                    height: 200px;
+                    height: 205px;
                     background: #f0f0f0;
+                    overflow: hidden;
+                }
+
+                .verified-pill {
+                    position: absolute;
+                    bottom: 10px;
+                    right: 10px;
+                    background: rgba(15, 23, 42, 0.82);
+                    color: #e2e8f0;
+                    font-size: 0.7rem;
+                    font-weight: 700;
+                    padding: 3px 8px;
+                    border-radius: 999px;
+                    z-index: 5;
+                }
+
+                .trip-est {
+                    font-size: 0.82rem;
+                    color: #047857;
+                    background: #ecfdf5;
+                    padding: 0.35rem 0.6rem;
+                    border-radius: 8px;
+                    margin: -0.75rem 0 1rem;
                 }
 
                 .instant-badge {

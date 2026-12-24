@@ -5,6 +5,7 @@ import './globals.css'
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
 import ChatWidget from '@/components/ChatWidget'
+import MobileStickyBar from '@/components/MobileStickyBar'
 import { SpeedInsights } from "@vercel/speed-insights/next"
 import { Analytics } from "@vercel/analytics/next"
 
@@ -81,6 +82,7 @@ export default async function RootLayout({ children }) {
           {children}
         </main>
         <Footer />
+        <MobileStickyBar />
         <ChatWidget />
         <SpeedInsights />
         <Analytics />

@@ -22,13 +22,16 @@ function CheckoutContent() {
     // Detect type: either passed explicit 'type' or infer from format? 
     // ItemClient sends type=hourly.
     const rentalType = searchParams.get('type') || 'daily';
+    const initialPlan = ['basic', 'standard', 'premier'].includes(searchParams.get('plan'))
+        ? searchParams.get('plan')
+        : 'standard';
 
     const supabase = createClient();
 
     const [item, setItem] = useState(ITEMS_DB[itemId] || null);
     const [fetching, setFetching] = useState(!ITEMS_DB[itemId] && !!itemId);
     const [loading, setLoading] = useState(false);
-    const [protectionPlan, setProtectionPlan] = useState('standard'); // Default to Standard
+    const [protectionPlan, setProtectionPlan] = useState(initialPlan); // Synced with booking drawer
     const [showWaiver, setShowWaiver] = useState(false);
     const [signature, setSignature] = useState(null);
 

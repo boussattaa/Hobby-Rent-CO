@@ -43,6 +43,36 @@ function SearchContent() {
     // Advanced Filters State
     const [instantBookOnly, setInstantBookOnly] = useState(false);
     const [verifiedOnly, setVerifiedOnly] = useState(false);
+    const [tripStart, setTripStart] = useState('');
+    const [tripEnd, setTripEnd] = useState('');
+
+    const tripDays = useMemo(() => {
+        if (!tripStart || !tripEnd) return 1;
+        const diff = Math.ceil((new Date(tripEnd) - new Date(tripStart)) / (1000 * 3600 * 24));
+        return diff > 0 ? diff : 1;
+    }, [tripStart, tripEnd]);
+
+    const applyQuickWeekend = () => {
+        const now = new Date();
+        const day = now.getDay();
+        const daysToFri = (5 - day + 7) % 7;
+        const fri = new Date(now);
+        fri.setDate(now.getDate() + daysToFri);
+        const sun = new Date(fri);
+        sun.setDate(fri.getDate() + 2);
+        setTripStart(fri.toISOString().split('T')[0]);
+        setTripEnd(sun.toISOString().split('T')[0]);
+    };
+
+    const selectCategoryChip = (catVal) => {
+        setMobileCategory(catVal);
+        const params = new URLSearchParams();
+        if (mobileQuery || query) params.set('q', mobileQuery || query);
+        if (mobileLocation || location) params.set('location', mobileLocation || location);
+        if (catVal) params.set('category', catVal);
+        if (mobileMaxPrice || maxPrice) params.set('max_price', mobileMaxPrice || maxPrice);
+        router.push(`/search?${params.toString()}`);
+    };
 
     const categories = [
         { value: '', label: 'All Categories' },
@@ -226,6 +256,148 @@ function SearchContent() {
 
     return (
         <div className="search-page">
+            <div className="container">
+                {/* Airbnb-Style Instant Date-Range Picker + Category Filter Chips */}
+                <div
+                    className="airbnb-bar"
+                    style={{
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '18px',
+                        padding: '1rem 1.25rem',
+                        marginBottom: '1.5rem',
+                        boxShadow: '0 8px 24px rgba(15,23,42,0.05)',
+                    }}
+                >
+                    <div
+                        style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '0.85rem',
+                            paddingBottom: '0.9rem',
+                            borderBottom: '1px solid #f1f5f9',
+                        }}
+                    >
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem' }}>
+                            <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
+                                Pickup{' '}
+                                <input
+                                    type="date"
+                                    value={tripStart}
+                                    min={new Date().toISOString().split('T')[0]}
+                                    onChange={(e) => {
+                                        setTripStart(e.target.value);
+                                        if (!tripEnd || e.target.value > tripEnd) setTripEnd(e.target.value);
+                                    }}
+                                    style={{
+                                        marginLeft: '0.35rem',
+                                        padding: '0.4rem 0.6rem',
+                                        borderRadius: '10px',
+                                        border: '1px solid #cbd5e1',
+                                        fontWeight: 600,
+                                    }}
+                                />
+                            </label>
+                            <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
+                                Return{' '}
+                                <input
+                                    type="date"
+                                    value={tripEnd}
+                                    min={tripStart || new Date().toISOString().split('T')[0]}
+                                    onChange={(e) => setTripEnd(e.target.value)}
+                                    style={{
+                                        marginLeft: '0.35rem',
+                                        padding: '0.4rem 0.6rem',
+                                        borderRadius: '10px',
+                                        border: '1px solid #cbd5e1',
+                                        fontWeight: 600,
+                                    }}
+                                />
+                            </label>
+                            <button
+                                type="button"
+                                onClick={applyQuickWeekend}
+                                style={{
+                                    padding: '0.42rem 0.85rem',
+                                    borderRadius: '999px',
+                                    border: '1px solid #10b981',
+                                    background: '#ecfdf5',
+                                    color: '#047857',
+                                    fontSize: '0.78rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                ⚡ This Weekend (Fri–Sun)
+                            </button>
+                            {(tripStart || tripEnd) && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setTripStart('');
+                                        setTripEnd('');
+                                    }}
+                                    style={{
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: '#64748b',
+                                        fontSize: '0.76rem',
+                                        textDecoration: 'underline',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    Clear dates
+                                </button>
+                            )}
+                        </div>
+
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
+                            {tripStart && tripEnd
+                                ? `📅 ${tripDays}-Day Trip Pricing Active`
+                                : 'Select dates to preview full trip pricing'}
+                        </div>
+                    </div>
+
+                    <div
+                        role="group"
+                        aria-label="Category filter chips"
+                        style={{
+                            display: 'flex',
+                            gap: '0.5rem',
+                            overflowX: 'auto',
+                            paddingTop: '0.85rem',
+                        }}
+                    >
+                        {categories.map((cat) => {
+                            const active = category === cat.value;
+                            return (
+                                <button
+                                    key={cat.value || 'all'}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => selectCategoryChip(cat.value)}
+                                    style={{
+                                        flexShrink: 0,
+                                        padding: '0.5rem 1rem',
+                                        borderRadius: '999px',
+                                        border: active ? '1.5px solid #0f172a' : '1px solid #cbd5e1',
+                                        background: active ? '#0f172a' : '#f8fafc',
+                                        color: active ? '#ffffff' : '#334155',
+                                        fontSize: '0.84rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    {cat.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+
             <div className="container search-layout">
                 {/* Mobile Search & Filters */}
                 <div className="mobile-controls">
@@ -309,7 +481,7 @@ function SearchContent() {
                     ) : items.length > 0 ? (
                         <div className="search-grid">
                             {items.map(item => (
-                                <ListingCard key={item.id} item={item} />
+                                <ListingCard key={item.id} item={item} tripDays={tripDays} />
                             ))}
                         </div>
                     ) : (
