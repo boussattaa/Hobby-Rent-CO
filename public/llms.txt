@@ -1,0 +1,26 @@
+# HobbyRent
+> Peer-to-peer rental marketplace for offroad vehicles, watersports gear, trailers, tools and more — owners list idle gear and earn income; renters book locally.
+
+## Business Details
+- Website: https://www.hobbyrent.com
+- Support: support@hobbyrent.com
+
+## Categories
+- Offroad (UTVs, ATVs, dirt bikes): https://www.hobbyrent.com/offroad
+- Watersports (boats, jet skis, paddle gear): https://www.hobbyrent.com/water
+- Trailers: https://www.hobbyrent.com/trailers
+- Tools: https://www.hobbyrent.com/tools
+- Housing: https://www.hobbyrent.com/housing
+
+## For Owners
+- List your gear: https://www.hobbyrent.com/list-your-gear
+- Protection plan: https://www.hobbyrent.com/protection-plan
+
+## Destinations
+- Rental destination guides (e.g. Lake Lowell boat rentals, Lucky Peak jet ski rentals, Owyhee dirt bike rentals): https://www.hobbyrent.com/destinations
+
+## Key Pages
+- Search rentals: https://www.hobbyrent.com/search
+- Cancellation policy: https://www.hobbyrent.com/cancellation-policy
+- Support: https://www.hobbyrent.com/support
+- Sitemap: https://www.hobbyrent.com/sitemap.xml
