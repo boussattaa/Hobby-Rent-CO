@@ -5,6 +5,7 @@ import Image from 'next/image';
 import SearchBar from '@/components/SearchBar';
 import HowItWorks from '@/components/HowItWorks';
 import FeaturedRentals from '@/components/FeaturedRentals';
+import WeekendBundles from '@/components/WeekendBundles';
 import EarningsCalculator from '@/components/EarningsCalculator';
 
 export default function Home() {
@@ -52,11 +53,41 @@ export default function Home() {
               List Your Gear
             </Link>
           </div>
+
+          {/* Above-the-Fold Local Trust Bar */}
+          <div
+            aria-label="Treasure Valley coverage and rental protection credentials"
+            style={{
+              marginTop: '1.75rem',
+              background: 'rgba(15, 23, 42, 0.84)',
+              backdropFilter: 'blur(10px)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              borderRadius: '16px',
+              padding: '0.85rem 1.25rem',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: '0.75rem',
+              textAlign: 'left',
+              color: '#f8fafc',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              maxWidth: '960px',
+              marginInline: 'auto',
+            }}
+          >
+            <div>📍 Boise • Meridian • Nampa • Eagle</div>
+            <div>🪪 Stripe ID-Verified Community</div>
+            <div>🛡️ AdventureAssure Damage Protection</div>
+            <div>⚡ Instant Online Booking &amp; Pickup</div>
+          </div>
         </div>
       </section>
 
       {/* Featured Rentals */}
       <FeaturedRentals />
+
+      {/* Curated Weekend Bundles & 3-Step Gear Finder */}
+      <WeekendBundles />
 
       {/* How It Works */}
       <HowItWorks />

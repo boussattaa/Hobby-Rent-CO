@@ -66,6 +66,8 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
 
   // Booking Mode State (Daily vs Hourly)
   const [bookingMode, setBookingMode] = useState('daily');
+  const [includeProtection, setIncludeProtection] = useState(true);
+  const [protectionTier, setProtectionTier] = useState('standard'); // 'standard' ($20) | 'premier' ($59)
   const [existingRentals, setExistingRentals] = useState([]);
   const [isRenterVerified, setIsRenterVerified] = useState(false);
 
@@ -197,8 +199,10 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
     timeOptions.push(`${hour}:30`);
   }
 
+  const protectionFee = includeProtection ? (protectionTier === 'premier' ? 59 : 20) : 0;
+
   // Cost and Link Calculation
-  const calculateTotal = () => {
+  const calculateSubtotal = () => {
     if (bookingMode === 'hourly') {
       if (!startDate || !startTime || !endTime) return ((item.hourly_rate || 0) * (item.min_duration || 4)) + 1;
       const start = new Date(`${startDate}T${startTime}`);
@@ -228,16 +232,19 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
     }
   };
 
+  const calculateTotal = () => calculateSubtotal() + protectionFee;
+
   const getCheckoutLink = () => {
     if (!startDate || availabilityError) return '#';
+    const planParam = includeProtection ? protectionTier : 'basic';
     if (bookingMode === 'hourly') {
       if (!startTime || !endTime) return '#';
       const s = new Date(`${startDate}T${startTime}`).toISOString();
       const e = new Date(`${startDate}T${endTime}`).toISOString();
-      return `/checkout?itemId=${id}&start=${s}&end=${e}&type=hourly`;
+      return `/checkout?itemId=${id}&start=${s}&end=${e}&type=hourly&plan=${planParam}`;
     } else {
       if (!endDate) return '#';
-      return `/checkout?itemId=${id}&start=${startDate}&end=${endDate}&type=daily`;
+      return `/checkout?itemId=${id}&start=${startDate}&end=${endDate}&type=daily&plan=${planParam}`;
     }
   };
 
@@ -571,9 +578,107 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
 
                 {availabilityError && <p style={{ color: '#ef4444', fontSize: '0.9rem', marginBottom: '1rem', fontWeight: 'bold' }}>{availabilityError}</p>}
 
+                {/* High-Visibility Damage Protection Plan Toggle */}
+                <div
+                  style={{
+                    background: includeProtection ? '#ecfdf5' : '#f8fafc',
+                    border: includeProtection ? '2px solid #10b981' : '1px solid #cbd5e1',
+                    borderRadius: '14px',
+                    padding: '0.9rem',
+                    marginBottom: '1rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
+                        🛡️ Damage Protection Plan
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                        {includeProtection
+                          ? `Active (+$${protectionFee}) • Up to $3,000 accidental coverage`
+                          : 'Off ($0) • Renter responsible for 100% of repair costs'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={includeProtection}
+                      aria-label="Toggle Damage Protection Plan"
+                      onClick={() => setIncludeProtection((prev) => !prev)}
+                      style={{
+                        width: '48px',
+                        height: '28px',
+                        borderRadius: '999px',
+                        border: 'none',
+                        background: includeProtection ? '#10b981' : '#cbd5e1',
+                        position: 'relative',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: '3px',
+                          left: includeProtection ? '23px' : '3px',
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          transition: 'left 0.18s ease',
+                          boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
+                        }}
+                      />
+                    </button>
+                  </div>
+
+                  {includeProtection && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem', marginTop: '0.65rem' }}>
+                      <button
+                        type="button"
+                        aria-pressed={protectionTier === 'standard'}
+                        onClick={() => setProtectionTier('standard')}
+                        style={{
+                          padding: '0.4rem 0.5rem',
+                          borderRadius: '8px',
+                          border: protectionTier === 'standard' ? '1.5px solid #047857' : '1px solid #cbd5e1',
+                          background: protectionTier === 'standard' ? '#ffffff' : 'transparent',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                        }}
+                      >
+                        Standard (+$20)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={protectionTier === 'premier'}
+                        onClick={() => setProtectionTier('premier')}
+                        style={{
+                          padding: '0.4rem 0.5rem',
+                          borderRadius: '8px',
+                          border: protectionTier === 'premier' ? '1.5px solid #047857' : '1px solid #cbd5e1',
+                          background: protectionTier === 'premier' ? '#ffffff' : 'transparent',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                        }}
+                      >
+                        Premier $0 Dep (+$59)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="summary-row">
-                  <span>Service Fee</span>
-                  <span>$1</span>
+                  <span>Rental + $1 Service Fee</span>
+                  <span>${calculateSubtotal().toFixed(2)}</span>
+                </div>
+                <div className="summary-row" style={{ color: includeProtection ? '#047857' : '#64748b', fontWeight: 600 }}>
+                  <span>Damage Protection ({includeProtection ? protectionTier : 'waived'})</span>
+                  <span>+${protectionFee.toFixed(2)}</span>
                 </div>
                 <div className="summary-row total">
                   <span>Total (est)</span>

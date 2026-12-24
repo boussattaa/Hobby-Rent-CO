@@ -26,7 +26,6 @@ const nextConfig = {
     };
   },
   images: {
-    unoptimized: true,
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
@@ -35,7 +34,11 @@ const nextConfig = {
       },
       {
         protocol: 'https',
-        hostname: '**.supabase.in', // Fallback just in case
+        hostname: '**.supabase.in',
+      },
+      {
+        protocol: 'https',
+        hostname: '**',
       },
     ],
   },
