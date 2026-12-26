@@ -60,12 +60,14 @@ export default function AdminPaymentsClient({ pendingPayouts, upcomingPayouts, p
         }
     };
 
-    const formatCurrency = (cents) => {
+    const formatCurrency = (dollars) => {
         return new Intl.NumberFormat('en-US', {
             style: 'currency',
             currency: 'USD'
-        }).format(cents / 100);
+        }).format(Number(dollars) || 0);
     };
+
+    const ownerPayoutDollars = (totalPrice) => Math.round((Number(totalPrice) || 0) * 0.85 * 100) / 100;
 
     const DeleteButton = ({ id, type }) => (
         <button
@@ -115,7 +117,7 @@ export default function AdminPaymentsClient({ pendingPayouts, upcomingPayouts, p
                             </thead>
                             <tbody>
                                 {upcoming.map(rental => {
-                                    const ownerPayout = Math.round(rental.total_price * 0.85); // 85% to owner
+                                    const ownerPayout = ownerPayoutDollars(rental.total_price);
                                     return (
                                         <tr key={rental.id}>
                                             <td>
@@ -166,7 +168,7 @@ export default function AdminPaymentsClient({ pendingPayouts, upcomingPayouts, p
                             </thead>
                             <tbody>
                                 {payouts.map(rental => {
-                                    const ownerPayout = Math.round(rental.total_price * 0.85); // 85% to owner
+                                    const ownerPayout = ownerPayoutDollars(rental.total_price);
                                     return (
                                         <tr key={rental.id}>
                                             <td>
@@ -220,7 +222,7 @@ export default function AdminPaymentsClient({ pendingPayouts, upcomingPayouts, p
                             </thead>
                             <tbody>
                                 {history.map(rental => {
-                                    const ownerPayout = Math.round(rental.total_price * 0.85);
+                                    const ownerPayout = ownerPayoutDollars(rental.total_price);
                                     return (
                                         <tr key={rental.id}>
                                             <td>{rental.items?.name || rental.item_name || 'Deleted Item'}</td>

@@ -1,15 +1,17 @@
 import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
+import { isStripePaused } from '@/utils/stripeMode';
+import { calculateOwnerPayout } from '@/utils/payout';
 
 export async function POST(request) {
-    const isStripePaused = !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.startsWith('sk_test_dummy');
-    const stripe = !isStripePaused ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+    const stripePaused = isStripePaused();
+    const stripe = !stripePaused ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
     try {
         const supabase = await createClient();
 
-        // Verify admin
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -25,14 +27,14 @@ export async function POST(request) {
             return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
         }
 
-        // Get rental ID from request
         const { rentalId } = await request.json();
         if (!rentalId) {
             return NextResponse.json({ error: 'Rental ID required' }, { status: 400 });
         }
 
-        // Fetch rental with item and owner info
-        const { data: rental, error: rentalError } = await supabase
+        const supabaseAdmin = createAdminClient();
+
+        const { data: rental, error: rentalError } = await supabaseAdmin
             .from('rentals')
             .select(`
                 *,
@@ -49,11 +51,15 @@ export async function POST(request) {
             return NextResponse.json({ error: 'Already paid out' }, { status: 400 });
         }
 
-        // Get owner's Stripe account
-        const { data: ownerProfile } = await supabase
+        if (rental.status !== 'completed') {
+            return NextResponse.json({ error: 'Rental must be completed before payout' }, { status: 400 });
+        }
+
+        const ownerId = rental.items?.owner_id || rental.owner_id;
+        const { data: ownerProfile } = await supabaseAdmin
             .from('profiles')
             .select('stripe_account_id, email')
-            .eq('id', rental.items.owner_id)
+            .eq('id', ownerId)
             .single();
 
         if (!ownerProfile?.stripe_account_id) {
@@ -62,13 +68,13 @@ export async function POST(request) {
             }, { status: 400 });
         }
 
-        // Calculate payout (85% to owner)
-        const ownerPayout = Math.round(rental.total_price * 0.85);
+        const payout = calculateOwnerPayout(rental.total_price);
+        if (payout.ownerPayoutCents <= 0) {
+            return NextResponse.json({ error: 'Payout amount must be greater than zero' }, { status: 400 });
+        }
 
-        if (isStripePaused) {
-            console.log("Stripe is in PAUSE/STANDBY mode. Mocking payout transfer.");
-            // Mark rental as paid out
-            await supabase
+        if (stripePaused) {
+            await supabaseAdmin
                 .from('rentals')
                 .update({ paid_out: true })
                 .eq('id', rentalId);
@@ -76,24 +82,22 @@ export async function POST(request) {
             return NextResponse.json({
                 success: true,
                 transferId: 'mock_transfer_' + rentalId,
-                amount: ownerPayout
+                amount: payout.ownerPayoutDollars,
             });
         }
 
-        // Create Stripe Transfer to connected account
         const transfer = await stripe.transfers.create({
-            amount: ownerPayout,
+            amount: payout.ownerPayoutCents,
             currency: 'usd',
             destination: ownerProfile.stripe_account_id,
             metadata: {
                 rental_id: rentalId,
-                item_name: rental.items.name,
-                owner_email: ownerProfile.email
-            }
+                item_name: rental.items?.name || rental.item_name || '',
+                owner_email: ownerProfile.email || '',
+            },
         });
 
-        // Mark rental as paid out
-        await supabase
+        await supabaseAdmin
             .from('rentals')
             .update({ paid_out: true })
             .eq('id', rentalId);
@@ -101,9 +105,8 @@ export async function POST(request) {
         return NextResponse.json({
             success: true,
             transferId: transfer.id,
-            amount: ownerPayout
+            amount: payout.ownerPayoutDollars,
         });
-
     } catch (error) {
         console.error('Payout error:', error);
         return NextResponse.json({

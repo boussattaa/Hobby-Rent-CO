@@ -1,85 +1,174 @@
-
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createClient } from '@/utils/supabase/server';
+import { isStripePaused } from '@/utils/stripeMode';
+import {
+    buildCheckoutLineItems,
+    calculateRentalPricing,
+    inferRentalType,
+} from '@/utils/pricing';
+
+const ITEM_PRICING_FIELDS = 'id, owner_id, name, price, hourly_rate, weekend_price, price_type, min_duration, instant_book';
+function jsonError(message, status) {
+    return NextResponse.json({ error: message }, { status });
+}
+
+function rentalDateFields(startDate, endDate, rentalType) {
+    if (rentalType === 'hourly') {
+        return {
+            start_time: startDate,
+            end_time: endDate,
+            start_date: String(startDate).split('T')[0],
+            end_date: String(endDate).split('T')[0],
+        };
+    }
+
+    const startOnly = String(startDate).split('T')[0];
+    const endOnly = String(endDate).split('T')[0];
+    return {
+        start_date: startOnly,
+        end_date: endOnly,
+        start_time: `${startOnly}T00:00:00Z`,
+        end_time: `${endOnly}T23:59:59Z`,
+    };
+}
 
 export async function POST(request) {
-    const isStripePaused = !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.startsWith('sk_test_dummy');
-    const stripe = !isStripePaused ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+    const stripePaused = isStripePaused();
+    const stripe = !stripePaused ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 
     try {
-        const { itemId, price, name, protectionPlan, protectionFee, startDate, endDate, rentalId, waiverSignature, requestOnly } = await request.json();
         const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) {
+            return jsonError('Unauthorized', 401);
+        }
+
+        const body = await request.json();
+        const {
+            itemId,
+            protectionPlan,
+            startDate,
+            endDate,
+            rentalId,
+            waiverSignature,
+            requestOnly,
+            rentalType,
+        } = body || {};
 
         let rental;
+        let item;
+        let pricing;
 
         if (rentalId) {
-            // PAYING FOR EXISTING RENTAL
             const { data: existingRental, error: fetchError } = await supabase
                 .from('rentals')
-                .select('*, items(name, price)')
+                .select(`*, items(${ITEM_PRICING_FIELDS})`)
                 .eq('id', rentalId)
                 .single();
 
-            if (fetchError || !existingRental) throw new Error("Rental not found");
-
-            // Update waiver fields if provided
-            if (waiverSignature) {
-                await supabase.from('rentals').update({
-                    waiver_signed: true,
-                    waiver_signature: waiverSignature,
-                    contract_signed: true, // Also set this for legacy compatibility
-                    protection_plan_level: protectionPlan || existingRental.protection_plan_level,
-                    protection_fee: protectionFee || existingRental.protection_fee
-                }).eq('id', rentalId);
+            if (fetchError || !existingRental) {
+                return jsonError('Rental not found', 404);
+            }
+            if (existingRental.renter_id !== user.id) {
+                return jsonError('Forbidden', 403);
+            }
+            item = existingRental.items;
+            if (!item) {
+                return jsonError('Listing not found', 404);
             }
 
-            rental = existingRental;
-        } else {
-            // CREATE NEW RENTAL (Legacy / Instant Book)
-            // 1. Get User/Owner info
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) throw new Error("User not logged in");
+            const canPayExisting =
+                existingRental.status === 'awaiting_payment' ||
+                (existingRental.status === 'pending' && item.instant_book);
+            if (!requestOnly && !canPayExisting) {
+                return jsonError('This rental is not awaiting payment', 400);
+            }
 
-            const { data: item } = await supabase.from('items').select('owner_id, name').eq('id', itemId).single();
-            if (!item) throw new Error("Item not found");
+            const selectedPlan = protectionPlan || existingRental.protection_plan_level || 'basic';
+            pricing = calculateRentalPricing({
+                item,
+                startDate: existingRental.start_date,
+                endDate: existingRental.end_date,
+                startTime: existingRental.start_time,
+                endTime: existingRental.end_time,
+                rentalType: inferRentalType(item, {
+                    startDate: existingRental.start_date,
+                    endDate: existingRental.end_date,
+                    startTime: existingRental.start_time,
+                    endTime: existingRental.end_time,
+                    rentalType,
+                }),
+                protectionPlan: selectedPlan,
+            });
 
-            // 2. Create Rental Record
-            // Determine timestamps vs dates
-            const isHourly = startDate && startDate.includes('T');
-            const newRentalData = {
-                item_id: itemId,
-                item_name: item.name, // Preserve item name for historical records
-                renter_id: user.id,
-                owner_id: item.owner_id,
-                total_price: price + 1 + (protectionFee || 0),
-                status: 'pending', // Default to pending
-                waiver_signed: !!waiverSignature,
-                waiver_signature: waiverSignature || null,
-                contract_signed: !!waiverSignature, // Mirror waiver_signed
-                protection_plan_level: protectionPlan || 'basic',
-                protection_fee: protectionFee || 0
+            const rentalUpdate = {
+                protection_plan_level: pricing.protectionPlan,
+                protection_fee: pricing.protectionFee,
+                total_price: pricing.totalPrice,
             };
 
-            if (isHourly) {
-                // Passed as ISO strings
-                newRentalData.start_time = startDate;
-                newRentalData.end_time = endDate;
-                // Derive dates for legacy/daily blocking logic
-                newRentalData.start_date = startDate.split('T')[0];
-                newRentalData.end_date = endDate.split('T')[0];
-            } else {
-                // Daily (legacy)
-                newRentalData.start_date = startDate || new Date().toISOString();
-                newRentalData.end_date = endDate || new Date().toISOString();
-                // We could backfill start_time/end_time here too?
-                // Optional: set start_time to 00:00 and end_time to 23:59?
-                // For now, leave null for Daily to distinguishing them, or fill consistent with migration?
-                // Migration backfilled them. Let's fill them for consistency.
-                // start_date is just YYYY-MM-DD.
-                newRentalData.start_time = `${newRentalData.start_date}T00:00:00Z`; // Naive UTC assumption or just 00:00
-                newRentalData.end_time = `${newRentalData.end_date}T23:59:59Z`;
+            if (waiverSignature) {
+                rentalUpdate.waiver_signed = true;
+                rentalUpdate.waiver_signature = waiverSignature;
+                rentalUpdate.contract_signed = true;
             }
+
+            const { error: updateError } = await supabase
+                .from('rentals')
+                .update(rentalUpdate)
+                .eq('id', rentalId)
+                .eq('renter_id', user.id);
+
+            if (updateError) {
+                throw new Error('Failed to update rental: ' + updateError.message);
+            }
+
+            rental = { ...existingRental, ...rentalUpdate };
+        } else {
+            if (!itemId) {
+                return jsonError('Item ID is required', 400);
+            }
+            if (!startDate || !endDate) {
+                return jsonError('Start and end dates are required', 400);
+            }
+
+            const { data: listing, error: itemError } = await supabase
+                .from('items')
+                .select(ITEM_PRICING_FIELDS)
+                .eq('id', itemId)
+                .single();
+
+            if (itemError || !listing) {
+                return jsonError('Item not found', 404);
+            }
+            if (listing.owner_id === user.id) {
+                return jsonError('You cannot rent your own listing', 400);
+            }
+
+            item = listing;
+            pricing = calculateRentalPricing({
+                item,
+                startDate,
+                endDate,
+                rentalType: rentalType || (String(startDate).includes('T') ? 'hourly' : 'daily'),
+                protectionPlan,
+            });
+
+            const newRentalData = {
+                item_id: itemId,
+                item_name: item.name,
+                renter_id: user.id,
+                owner_id: item.owner_id,
+                total_price: pricing.totalPrice,
+                status: 'pending',
+                waiver_signed: !!waiverSignature,
+                waiver_signature: waiverSignature || null,
+                contract_signed: !!waiverSignature,
+                protection_plan_level: pricing.protectionPlan,
+                protection_fee: pricing.protectionFee,
+                ...rentalDateFields(startDate, endDate, pricing.rentalType),
+            };
 
             const { data: newRental, error: rentalError } = await supabase
                 .from('rentals')
@@ -87,50 +176,14 @@ export async function POST(request) {
                 .select()
                 .single();
 
-            if (rentalError) throw new Error("Failed to create rental: " + rentalError.message);
+            if (rentalError) {
+                throw new Error('Failed to create rental: ' + rentalError.message);
+            }
             rental = newRental;
         }
 
-        const line_items = [
-            {
-                price_data: {
-                    currency: 'usd',
-                    product_data: {
-                        name: `Rental: ${name}`,
-                    },
-                    unit_amount: Math.round(price * 100), // Stripe expects cents
-                },
-                quantity: 1,
-            },
-            {
-                price_data: {
-                    currency: 'usd',
-                    product_data: {
-                        name: 'Service Fee',
-                    },
-                    unit_amount: 100, // $1.00
-                },
-                quantity: 1,
-            }
-        ];
-
-        if (protectionFee > 0) {
-            line_items.push({
-                price_data: {
-                    currency: 'usd',
-                    product_data: {
-                        name: `Protection Plan (${protectionPlan})`,
-                        description: protectionPlan === 'premier'
-                            ? '$0 Deductible, $1,500 max out of pocket'
-                            : 'Standard Protection Plan'
-                    },
-                    unit_amount: Math.round(protectionFee * 100),
-                },
-                quantity: 1,
-            });
-        }
-
-        if (requestOnly) {
+        const shouldCreateRequestOnly = Boolean(requestOnly) || (!rentalId && !item.instant_book);
+        if (shouldCreateRequestOnly) {
             return NextResponse.json({ success: true, rentalId: rental.id });
         }
 
@@ -139,27 +192,28 @@ export async function POST(request) {
             origin = origin.replace('http://', 'https://');
         }
 
-        if (isStripePaused) {
-            console.log("Stripe is in PAUSE/STANDBY mode. Mocking checkout URL.");
+        if (stripePaused) {
             const successUrl = `${origin}/success?session_id=mock_session_${rental.id}`;
             return NextResponse.json({ url: successUrl });
         }
 
-        const finalItemId = itemId || rental?.item_id;
         const session = await stripe.checkout.sessions.create({
             payment_method_types: ['card'],
-            line_items: line_items,
+            line_items: buildCheckoutLineItems(item, pricing),
             mode: 'payment',
             metadata: {
-                rentalId: rental.id
+                rentalId: rental.id,
+                userId: user.id,
             },
             success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: finalItemId ? `${origin}/item/${finalItemId}` : `${origin}/rentals`,
+            cancel_url: item.id ? `${origin}/item/${item.id}` : `${origin}/rentals`,
         });
 
         return NextResponse.json({ url: session.url });
     } catch (err) {
         console.error(err);
-        return NextResponse.json({ error: err.message || 'Error creating checkout session' }, { status: 500 });
+        const message = err.message || 'Error creating checkout session';
+        const status = /invalid|required|missing|must be|minimum/i.test(message) ? 400 : 500;
+        return NextResponse.json({ error: message }, { status });
     }
 }
