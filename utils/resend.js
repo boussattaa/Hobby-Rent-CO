@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import { clipText, escapeHtml, getSiteBaseUrl, safeEmailUrl, safePathSegment } from './emailSecurity.js';
 
 // Lazy initialization to avoid build-time errors when API key isn't set
 let resendInstance = null;
@@ -24,7 +25,7 @@ export const resend = {
     }
 };
 
-export async function sendEmail({ to, subject, html, replyTo = 'support@hobbyrent.com' }) {
+export async function sendEmail({ to, subject, html, replyTo = 'support@hobbyrent.com', idempotencyKey }) {
     const client = getResend();
 
     if (!client) {
@@ -36,13 +37,16 @@ export async function sendEmail({ to, subject, html, replyTo = 'support@hobbyren
         const fromEmail = process.env.EMAIL_FROM || 'HobbyRent <notifications@hobbyrent.com>';
         const replyToEmail = replyTo || process.env.EMAIL_REPLY_TO || 'support@hobbyrent.com';
 
-        const { data, error } = await client.emails.send({
-            from: fromEmail,
-            reply_to: replyToEmail,
-            to,
-            subject,
-            html
-        });
+        const { data, error } = await client.emails.send(
+            {
+                from: fromEmail,
+                reply_to: replyToEmail,
+                to,
+                subject,
+                html
+            },
+            idempotencyKey ? { idempotencyKey } : undefined
+        );
 
         if (error) {
             console.error('Resend error:', error);
@@ -58,6 +62,9 @@ export async function sendEmail({ to, subject, html, replyTo = 'support@hobbyren
 
 // Email Templates
 export function welcomeEmailHtml(firstName) {
+    const safeFirstName = escapeHtml(clipText(firstName, 80));
+    const verifyUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/verify`, '/verify'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -78,7 +85,7 @@ export function welcomeEmailHtml(firstName) {
                 <div class="logo">🏔️ HobbyRent</div>
             </div>
             <div class="content">
-                <h1>Welcome to HobbyRent${firstName ? ', ' + firstName : ''}! 🎉</h1>
+                <h1>Welcome to HobbyRent${safeFirstName ? ', ' + safeFirstName : ''}! 🎉</h1>
                 <p>We're excited to have you join our community of outdoor enthusiasts.</p>
                 <p>With HobbyRent, you can:</p>
                 <ul>
@@ -88,7 +95,7 @@ export function welcomeEmailHtml(firstName) {
                 </ul>
                 <p><strong>Next step:</strong> Get verified to start listing your gear!</p>
                 <center>
-                    <a href="https://www.hobbyrent.com/verify" class="button">Verify Your Account →</a>
+                    <a href="${verifyUrl}" class="button">Verify Your Account →</a>
                 </center>
             </div>
             <div class="footer">
@@ -102,6 +109,11 @@ export function welcomeEmailHtml(firstName) {
 }
 
 export function messageNotificationHtml(senderName, itemName, messagePreview) {
+    const safeSenderName = escapeHtml(clipText(senderName, 80));
+    const safeItemName = escapeHtml(clipText(itemName, 120));
+    const safePreview = escapeHtml(clipText(messagePreview, 280));
+    const inboxUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/inbox`, '/inbox'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -124,12 +136,12 @@ export function messageNotificationHtml(senderName, itemName, messagePreview) {
             </div>
             <div class="content">
                 <h2>New Message 💬</h2>
-                <p>You have a new message from <strong>${senderName}</strong>${itemName ? ' about "' + itemName + '"' : ''}:</p>
+                <p>You have a new message from <strong>${safeSenderName}</strong>${safeItemName ? ' about "' + safeItemName + '"' : ''}:</p>
                 <div class="message-box">
-                    "${messagePreview}"
+                    "${safePreview}"
                 </div>
                 <center>
-                    <a href="https://www.hobbyrent.com/messages" class="button">View Message →</a>
+                    <a href="${inboxUrl}" class="button">View Message →</a>
                 </center>
             </div>
             <div class="footer">
@@ -142,6 +154,12 @@ export function messageNotificationHtml(senderName, itemName, messagePreview) {
 }
 
 export function rentalReminderRenterHtml(renterName, itemName, startDate, address) {
+    const safeRenterName = escapeHtml(clipText(renterName, 80));
+    const safeItemName = escapeHtml(clipText(itemName, 120));
+    const safeStartDate = escapeHtml(clipText(startDate, 40));
+    const safeAddress = escapeHtml(clipText(address, 240));
+    const rentalsUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/rentals`, '/rentals'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -165,19 +183,19 @@ export function rentalReminderRenterHtml(renterName, itemName, startDate, addres
             </div>
             <div class="content">
                 <h1>Get ready for your rental! 🎒</h1>
-                <p>Hi ${renterName},</p>
-                <p>Your rental for <strong>${itemName}</strong> starts tomorrow, <strong>${startDate}</strong>.</p>
+                <p>Hi ${safeRenterName},</p>
+                <p>Your rental for <strong>${safeItemName}</strong> starts tomorrow, <strong>${safeStartDate}</strong>.</p>
                 
                 <div class="info-box">
                     <h3>📍 Pickup Location</h3>
-                    <p class="address">${address}</p>
+                    <p class="address">${safeAddress}</p>
                     <p style="font-size: 0.9em; color: #666; margin-top: 5px;">This is the private address provided by the owner.</p>
                 </div>
 
                 <p>Please make sure to arrive on time and bring a valid ID.</p>
                 
                 <center>
-                    <a href="https://www.hobbyrent.com/rentals" class="button">View Booking Details →</a>
+                    <a href="${rentalsUrl}" class="button">View Booking Details →</a>
                 </center>
             </div>
             <div class="footer">
@@ -191,6 +209,12 @@ export function rentalReminderRenterHtml(renterName, itemName, startDate, addres
 }
 
 export function rentalReminderOwnerHtml(ownerName, itemName, startDate, renterName) {
+    const safeOwnerName = escapeHtml(clipText(ownerName, 80));
+    const safeItemName = escapeHtml(clipText(itemName, 120));
+    const safeStartDate = escapeHtml(clipText(startDate, 40));
+    const safeRenterName = escapeHtml(clipText(renterName || 'The renter', 80));
+    const dashboardUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/dashboard`, '/dashboard'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -213,18 +237,18 @@ export function rentalReminderOwnerHtml(ownerName, itemName, startDate, renterNa
             </div>
             <div class="content">
                 <h1>Rental Reminder 🔔</h1>
-                <p>Hi ${ownerName},</p>
-                <p>This is a reminder that your item <strong>${itemName}</strong> is scheduled for pickup tomorrow, <strong>${startDate}</strong>.</p>
+                <p>Hi ${safeOwnerName},</p>
+                <p>This is a reminder that your item <strong>${safeItemName}</strong> is scheduled for pickup tomorrow, <strong>${safeStartDate}</strong>.</p>
                 
                 <div class="info-box">
                     <h3>👤 Renter</h3>
-                    <p><strong>${renterName || 'The renter'}</strong> will be picking up the item.</p>
+                    <p><strong>${safeRenterName}</strong> will be picking up the item.</p>
                 </div>
 
                 <p>Please ensure the item is clean, charged/fueled, and ready for handover.</p>
                 
                 <center>
-                    <a href="https://www.hobbyrent.com/dashboard" class="button">Manage Rental →</a>
+                    <a href="${dashboardUrl}" class="button">Manage Rental →</a>
                 </center>
             </div>
             <div class="footer">
@@ -238,6 +262,15 @@ export function rentalReminderOwnerHtml(ownerName, itemName, startDate, renterNa
 }
 
 export function bookingConfirmationHtml(renterName, itemName, startDate, endDate, totalPrice, bookingId) {
+    const safeRenterName = escapeHtml(clipText(renterName || 'there', 80));
+    const safeItemName = escapeHtml(clipText(itemName, 120));
+    const safeStartDate = escapeHtml(clipText(startDate, 40));
+    const safeEndDate = escapeHtml(clipText(endDate, 40));
+    const safeTotalPrice = escapeHtml(clipText(totalPrice, 20));
+    const safeBookingId = escapeHtml(clipText(bookingId, 80));
+    const protectionUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/protection-plan`, '/protection-plan'));
+    const rentalsUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/rentals`, '/rentals'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -260,21 +293,21 @@ export function bookingConfirmationHtml(renterName, itemName, startDate, endDate
             </div>
             <div class="content">
                 <h1>Booking Confirmed! 🎉</h1>
-                <p>Hi ${renterName || 'there'},</p>
+                <p>Hi ${safeRenterName},</p>
                 <p>Your rental reservation has been successfully confirmed. You're all set to pick up your gear.</p>
                 
                 <div class="summary-box">
                     <h3>📦 Reservation Summary</h3>
-                    <p><strong>Item:</strong> ${itemName}</p>
-                    <p><strong>Dates:</strong> ${startDate} – ${endDate}</p>
-                    <p><strong>Total Paid:</strong> $${totalPrice}</p>
-                    ${bookingId ? `<p style="font-size: 0.85em; color: #888;">Booking Reference: ${bookingId}</p>` : ''}
+                    <p><strong>Item:</strong> ${safeItemName}</p>
+                    <p><strong>Dates:</strong> ${safeStartDate} – ${safeEndDate}</p>
+                    <p><strong>Total Paid:</strong> $${safeTotalPrice}</p>
+                    ${safeBookingId ? `<p style="font-size: 0.85em; color: #888;">Booking Reference: ${safeBookingId}</p>` : ''}
                 </div>
 
-                <p>Remember to complete your pre-rental inspection photos at pickup to ensure coverage under the <a href="https://www.hobbyrent.com/protection-plan" style="color: #2563eb;">HobbyRent Protection Plan</a>.</p>
+                <p>Remember to complete your pre-rental inspection photos at pickup to ensure coverage under the <a href="${protectionUrl}" style="color: #2563eb;">HobbyRent Protection Plan</a>.</p>
                 
                 <center>
-                    <a href="https://www.hobbyrent.com/rentals" class="button">View Reservation Details →</a>
+                    <a href="${rentalsUrl}" class="button">View Reservation Details →</a>
                 </center>
             </div>
             <div class="footer">
@@ -287,7 +320,15 @@ export function bookingConfirmationHtml(renterName, itemName, startDate, endDate
     `;
 }
 
-export function bookingRequestOwnerHtml(ownerName, renterName, itemName, startDate, endDate, payoutAmount, bookingId) {
+export function bookingRequestOwnerHtml(ownerName, renterName, itemName, startDate, endDate, payoutAmount) {
+    const safeOwnerName = escapeHtml(clipText(ownerName || 'Host', 80));
+    const safeRenterName = escapeHtml(clipText(renterName || 'Verified Renter', 80));
+    const safeItemName = escapeHtml(clipText(itemName, 120));
+    const safeStartDate = escapeHtml(clipText(startDate, 40));
+    const safeEndDate = escapeHtml(clipText(endDate, 40));
+    const safePayout = escapeHtml(clipText(payoutAmount, 20));
+    const dashboardUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/dashboard`, '/dashboard'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -310,21 +351,21 @@ export function bookingRequestOwnerHtml(ownerName, renterName, itemName, startDa
             </div>
             <div class="content">
                 <h1>New Booking Alert! 🚀</h1>
-                <p>Hi ${ownerName || 'Host'},</p>
+                <p>Hi ${safeOwnerName},</p>
                 <p>You have a new reservation for your equipment on HobbyRent.</p>
                 
                 <div class="alert-box">
                     <h3>⚡ Booking Details</h3>
-                    <p><strong>Item:</strong> ${itemName}</p>
-                    <p><strong>Renter:</strong> ${renterName || 'Verified Renter'}</p>
-                    <p><strong>Rental Dates:</strong> ${startDate} – ${endDate}</p>
-                    <p><strong>Estimated Payout:</strong> $${payoutAmount}</p>
+                    <p><strong>Item:</strong> ${safeItemName}</p>
+                    <p><strong>Renter:</strong> ${safeRenterName}</p>
+                    <p><strong>Rental Dates:</strong> ${safeStartDate} – ${safeEndDate}</p>
+                    <p><strong>Estimated Payout:</strong> $${safePayout}</p>
                 </div>
 
                 <p>Please review and prepare your item for handover.</p>
                 
                 <center>
-                    <a href="https://www.hobbyrent.com/dashboard" class="button">Go to Dashboard →</a>
+                    <a href="${dashboardUrl}" class="button">Go to Dashboard →</a>
                 </center>
             </div>
             <div class="footer">
@@ -337,6 +378,11 @@ export function bookingRequestOwnerHtml(ownerName, renterName, itemName, startDa
 }
 
 export function listingPublishedHtml(ownerName, itemName, itemPrice, itemId) {
+    const safeOwnerName = escapeHtml(clipText(ownerName || 'Host', 80));
+    const safeItemName = escapeHtml(clipText(itemName, 120));
+    const safeItemPrice = escapeHtml(clipText(itemPrice, 20));
+    const listingUrl = escapeHtml(safeEmailUrl(`${getSiteBaseUrl()}/item/${safePathSegment(itemId)}`, '/'));
+
     return `
     <!DOCTYPE html>
     <html>
@@ -359,19 +405,19 @@ export function listingPublishedHtml(ownerName, itemName, itemPrice, itemId) {
             </div>
             <div class="content">
                 <h1>Your Listing is Live! 🌟</h1>
-                <p>Hi ${ownerName || 'Host'},</p>
-                <p>Great news! Your listing <strong>${itemName}</strong> is now officially published on HobbyRent and visible to thousands of renters searching for gear.</p>
+                <p>Hi ${safeOwnerName},</p>
+                <p>Great news! Your listing <strong>${safeItemName}</strong> is now officially published on HobbyRent and visible to thousands of renters searching for gear.</p>
                 
                 <div class="card">
-                    <h3>${itemName}</h3>
-                    <p><strong>Rate:</strong> $${itemPrice}/day</p>
+                    <h3>${safeItemName}</h3>
+                    <p><strong>Rate:</strong> $${safeItemPrice}/day</p>
                     <p style="color: #10b981; font-weight: bold;">Status: Active & Searchable</p>
                 </div>
 
                 <p>Tips for higher booking rates: keep your calendar up to date and respond promptly to renter inquiries.</p>
                 
                 <center>
-                    <a href="https://www.hobbyrent.com/item/${itemId}" class="button">View Your Listing →</a>
+                    <a href="${listingUrl}" class="button">View Your Listing →</a>
                 </center>
             </div>
             <div class="footer">
