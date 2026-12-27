@@ -1,13 +1,31 @@
 import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
+import { redirect } from 'next/navigation';
 import AdminPaymentsClient from './AdminPaymentsClient';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminPaymentsPage() {
     const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
 
-    // Fetch completed rentals that haven't been paid out yet
-    const { data: pendingPayouts, error } = await supabase
+    if (!user) {
+        redirect('/login');
+    }
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('is_admin')
+        .eq('id', user.id)
+        .single();
+
+    if (!profile?.is_admin) {
+        redirect('/');
+    }
+
+    const supabaseAdmin = createAdminClient();
+
+    const { data: pendingPayouts, error } = await supabaseAdmin
         .from('rentals')
         .select(`
             *,
@@ -17,8 +35,7 @@ export default async function AdminPaymentsPage() {
         .eq('paid_out', false)
         .order('end_date', { ascending: false });
 
-    // Fetch upcoming payouts (Active/Approved)
-    const { data: upcomingPayouts } = await supabase
+    const { data: upcomingPayouts } = await supabaseAdmin
         .from('rentals')
         .select(`
             *,
@@ -27,8 +44,7 @@ export default async function AdminPaymentsPage() {
         .in('status', ['approved', 'active'])
         .order('end_date', { ascending: false });
 
-    // Fetch paid out rentals for history
-    const { data: paidPayouts } = await supabase
+    const { data: paidPayouts } = await supabaseAdmin
         .from('rentals')
         .select(`
             *,

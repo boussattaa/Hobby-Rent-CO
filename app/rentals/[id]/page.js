@@ -288,12 +288,10 @@ export default function RentalDetailsPage({ params }) {
                                                         const res = await fetch('/api/checkout', {
                                                             method: 'POST',
                                                             headers: { 'Content-Type': 'application/json' },
+                                                            credentials: 'same-origin',
                                                             body: JSON.stringify({
                                                                 rentalId: rental.id,
-                                                                // Pass dummy values just in case validation needs them, though API should handle
                                                                 itemId: rental.item_id,
-                                                                price: rental.total_price,
-                                                                name: rental.items?.name
                                                             })
                                                         });
                                                         const data = await res.json();
