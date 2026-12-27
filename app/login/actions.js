@@ -38,17 +38,6 @@ export async function signup(formData) {
     const firstName = formData.get('first_name')
     const lastName = formData.get('last_name')
 
-    // 1. Redundant Email Uniqueness Check for clearer error messages
-    const { data: existingUser } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('email', email)
-        .maybeSingle()
-
-    if (existingUser) {
-        redirect(`/signup?message=${encodeURIComponent('An account with this email already exists.')}`)
-    }
-
     const data = {
         email,
         password,

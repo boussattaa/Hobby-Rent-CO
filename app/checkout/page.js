@@ -6,6 +6,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { useState, useEffect } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import WaiverModal from '@/components/WaiverModal';
+import { calculateRentalPricing } from '@/utils/pricing';
 
 // Initialize Stripe with the Publishable Key
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
@@ -41,7 +42,7 @@ function CheckoutContent() {
         const fetchItem = async () => {
             const { data } = await supabase
                 .from('items')
-                .select('name, price, hourly_rate, price_type, instant_book')
+                .select('name, price, hourly_rate, weekend_price, min_duration, price_type, instant_book')
                 .eq('id', itemId)
                 .single();
 
@@ -62,52 +63,46 @@ function CheckoutContent() {
     const itemPrice = item ? Number(item.price) : 0;
     const itemHourlyRate = item ? Number(item.hourly_rate || 0) : 0;
     const itemName = item ? item.name : "Unknown Item";
-    const serviceFee = 1;
 
-    // Calculate duration
     let durationDisplay = "";
     let dateRangeDisplay = "";
-    let calculatedRentalPrice = 0;
+    let pricing = null;
+
+    if (item && startParam && endParam) {
+        try {
+            pricing = calculateRentalPricing({
+                item,
+                startDate: startParam,
+                endDate: endParam,
+                rentalType,
+                protectionPlan,
+            });
+        } catch (err) {
+            console.error(err);
+        }
+    }
 
     if (startParam && endParam) {
         if (rentalType === 'hourly') {
             const start = new Date(startParam);
             const end = new Date(endParam);
-            const diffMs = end - start;
-            const hours = diffMs / (1000 * 60 * 60);
-
-            // Round to 2 decimals for display if needed, but price calc should use exact or rounded hours?
-            // Usually we treat partial hours? Let's assume standard float hours.
-            const hoursDisplay = hours > 0 ? hours.toFixed(1) : 0;
-
+            const hoursDisplay = pricing?.duration > 0 ? Number(pricing.duration).toFixed(1) : 0;
             durationDisplay = `${hoursDisplay} Hours`;
             dateRangeDisplay = `${start.toLocaleDateString()} ${start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-
-            calculatedRentalPrice = hours * itemHourlyRate;
         } else {
-            // Daily
             const start = new Date(startParam);
             const end = new Date(endParam);
-            const diffTime = Math.abs(end - start); // Naive daily diff
-            let days = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-            if (days === 0) days = 1;
-
+            const days = pricing?.duration || 1;
             durationDisplay = `${days} Day${days > 1 ? 's' : ''}`;
             const options = { month: 'short', day: 'numeric' };
             dateRangeDisplay = `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', options)}`;
-
-            calculatedRentalPrice = itemPrice * days;
         }
     }
 
-    const rentalTotal = Math.round(calculatedRentalPrice * 100) / 100; // Round to 2 decimals
-
-    // Calculate Protection Fee
-    let protectionFee = 0;
-    if (protectionPlan === 'standard') protectionFee = 20;
-    if (protectionPlan === 'premier') protectionFee = 59;
-
-    const total = rentalTotal + serviceFee + protectionFee;
+    const rentalTotal = pricing?.subtotal || 0;
+    const serviceFee = pricing?.serviceFee || 1;
+    const protectionFee = pricing?.protectionFee || 0;
+    const total = pricing?.totalPrice || 0;
 
     const handleWaiverSigned = (signedData) => {
         setSignature(signedData);
@@ -146,15 +141,13 @@ function CheckoutContent() {
                 },
                 body: JSON.stringify({
                     itemId,
-                    price: rentalTotal,
-                    name: `${itemName} (${durationDisplay})`,
                     protectionPlan,
-                    protectionFee,
                     startDate: startParam,
                     endDate: endParam,
-                    rentalId: null, // New rental
+                    rentalType,
+                    rentalId: null,
                     waiverSignature: sigToUse || null,
-                    requestOnly: true // Key flag
+                    requestOnly: true
                 }),
             });
 
@@ -191,13 +184,11 @@ function CheckoutContent() {
                 },
                 body: JSON.stringify({
                     itemId,
-                    price: rentalTotal,
-                    name: `${itemName} (${durationDisplay})`,
                     protectionPlan,
-                    protectionFee,
                     startDate: startParam,
                     endDate: endParam,
-                    rentalId: rentalId || null, // Use existing rentalId if present
+                    rentalType,
+                    rentalId: rentalId || null,
                     waiverSignature: waiverData || null
                 }),
             });

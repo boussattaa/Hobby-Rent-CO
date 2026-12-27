@@ -14,6 +14,7 @@ const PROTECTED_ROUTES = [
     '/verify',
     '/edit-listing',
     '/manage-availability',
+    '/checkout',
 ]
 
 export async function proxy(request) {

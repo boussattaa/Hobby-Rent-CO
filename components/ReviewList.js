@@ -13,15 +13,24 @@ export default function ReviewList({ itemId }) {
         const fetchReviews = async () => {
             const { data, error } = await supabase
                 .from('reviews')
-                .select(`
-                    id, rating, comment, created_at,
-                    reviewer:profiles(first_name, is_verified)
-                `)
+                .select('id, rating, comment, created_at, reviewer_id')
                 .eq('item_id', itemId)
                 .order('created_at', { ascending: false });
 
             if (!error && data) {
-                setReviews(data);
+                const reviewerIds = [...new Set(data.map(review => review.reviewer_id).filter(Boolean))];
+                let reviewerMap = new Map();
+                if (reviewerIds.length > 0) {
+                    const { data: reviewers } = await supabase
+                        .from('public_profiles')
+                        .select('id, first_name, is_verified')
+                        .in('id', reviewerIds);
+                    reviewerMap = new Map((reviewers || []).map(profile => [profile.id, profile]));
+                }
+                setReviews(data.map(review => ({
+                    ...review,
+                    reviewer: reviewerMap.get(review.reviewer_id) || null
+                })));
                 if (data.length > 0) {
                     const total = data.reduce((sum, r) => sum + r.rating, 0);
                     setAverage((total / data.length).toFixed(1));

@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
 import { stripe } from '@/utils/stripe'; // Assuming we have a stripe utility initialized
 import { redirect } from 'next/navigation';
 
@@ -30,7 +31,8 @@ export async function createStripeConnectAccount() {
         console.log("Stripe is in PAUSE/STANDBY mode. Mocking Stripe Connect Account onboarding.");
         const mockAccountId = 'acct_mock_' + user.id;
 
-        await supabase
+        const adminClient = createAdminClient();
+        await adminClient
             .from('profiles')
             .update({ 
                 stripe_account_id: mockAccountId,
@@ -54,7 +56,8 @@ export async function createStripeConnectAccount() {
 
         // 2. Save account ID to profile
         // Only update if not already set, or handle updates gracefully
-        await supabase
+        const adminClient = createAdminClient();
+        await adminClient
             .from('profiles')
             .update({ stripe_account_id: account.id })
             .eq('id', user.id);

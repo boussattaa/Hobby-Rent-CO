@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false
+  },
+  "include": [
+    "utils/pricing.js",
+    "utils/payout.js",
+    "utils/checkoutVerification.js",
+    "utils/stripeMode.js",
+    "utils/supabase/admin.js"
+  ]
+}

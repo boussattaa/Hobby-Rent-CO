@@ -26,6 +26,7 @@ function SuccessContent() {
                 const res = await fetch('/api/checkout/success', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
                     body: JSON.stringify({ sessionId })
                 });
 

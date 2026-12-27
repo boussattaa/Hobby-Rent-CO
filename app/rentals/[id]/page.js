@@ -56,8 +56,8 @@ export default function RentalDetailsPage({ params }) {
             // 2. Fetch Related Data Manually
             const [itemRes, renterRes, ownerRes] = await Promise.all([
                 supabase.from('items').select('id, name, image_url, price, location, owner_id').eq('id', rentalData.item_id).single(),
-                supabase.from('profiles').select('id, first_name, email, is_verified').eq('id', rentalData.renter_id).single(),
-                supabase.from('profiles').select('id, first_name, email, is_verified').eq('id', rentalData.owner_id).single()
+                supabase.from('related_profiles').select('id, first_name, email, is_verified').eq('id', rentalData.renter_id).single(),
+                supabase.from('related_profiles').select('id, first_name, email, is_verified').eq('id', rentalData.owner_id).single()
             ]);
 
             const enrichedRental = {
@@ -288,12 +288,10 @@ export default function RentalDetailsPage({ params }) {
                                                         const res = await fetch('/api/checkout', {
                                                             method: 'POST',
                                                             headers: { 'Content-Type': 'application/json' },
+                                                            credentials: 'same-origin',
                                                             body: JSON.stringify({
                                                                 rentalId: rental.id,
-                                                                // Pass dummy values just in case validation needs them, though API should handle
                                                                 itemId: rental.item_id,
-                                                                price: rental.total_price,
-                                                                name: rental.items?.name
                                                             })
                                                         });
                                                         const data = await res.json();

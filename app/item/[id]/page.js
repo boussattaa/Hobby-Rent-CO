@@ -69,8 +69,8 @@ export default async function ItemPage({ params }) {
   let itemWithOwner = item;
   if (item && item.owner_id) {
     const { data: ownerProfile } = await supabase
-      .from('profiles')
-      .select('id, first_name, is_verified, email')
+      .from('public_profiles')
+      .select('id, first_name, is_verified')
       .eq('id', item.owner_id)
       .single();
 

@@ -1,143 +1,152 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
+import { sendBookingStatusEmail } from '@/utils/emailNotifications';
+import { isStripePaused } from '@/utils/stripeMode';
+import { dollarsToCents } from '@/utils/pricing';
+import {
+    authorizeMockSessionApproval,
+    isMockSessionId,
+    parseMockRentalId,
+    verifyPaidCheckoutSession,
+} from '@/utils/checkoutVerification';
+
+function jsonError(message, status) {
+    return NextResponse.json({ error: message }, { status });
+}
+
+async function approveRental(supabaseAdmin, rentalId, paymentIntentId) {
+    const { data: currentRental } = await supabaseAdmin
+        .from('rentals')
+        .select('status, renter_id')
+        .eq('id', rentalId)
+        .single();
+
+    if (currentRental?.status === 'approved' || currentRental?.status === 'active') {
+        return { alreadyUpdated: true, renterId: currentRental?.renter_id };
+    }
+
+    const { error: updateError } = await supabaseAdmin
+        .from('rentals')
+        .update({
+            status: 'approved',
+            waiver_signed: true,
+            contract_signed: true,
+            stripe_payment_intent_id: paymentIntentId,
+        })
+        .eq('id', rentalId);
+
+    if (updateError) {
+        console.error('Database Update Error:', updateError);
+        throw updateError;
+    }
+
+    sendBookingStatusEmail({
+        bookingId: rentalId,
+        type: 'status_change',
+        actorUserId: currentRental?.renter_id,
+    }).catch(err => console.error('Renter Email Failed:', err));
+
+    sendBookingStatusEmail({
+        bookingId: rentalId,
+        type: 'new_booking_confirmed',
+        actorUserId: currentRental?.renter_id,
+    }).catch(err => console.error('Owner Email Failed:', err));
+
+    return { alreadyUpdated: false, renterId: currentRental?.renter_id };
+}
 
 export async function POST(request) {
     try {
         const { sessionId } = await request.json();
-        const isStripePaused = !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.startsWith('sk_test_dummy');
-
-        // Use Admin Client to bypass RLS for status update
-        const supabaseAdmin = createAdminClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL,
-            process.env.SUPABASE_SERVICE_ROLE_KEY,
-            {
-                auth: {
-                    autoRefreshToken: false,
-                    persistSession: false
-                }
-            }
-        );
-
-        if (sessionId && sessionId.startsWith('mock_session_')) {
-            const rentalId = sessionId.replace('mock_session_', '');
-
-            // 2. Update Rental Status if not already updated
-            const { data: currentRental } = await supabaseAdmin
-                .from('rentals')
-                .select('status')
-                .eq('id', rentalId)
-                .single();
-
-            if (currentRental?.status === 'approved' || currentRental?.status === 'active') {
-                return NextResponse.json({ success: true, rentalId, alreadyUpdated: true });
-            }
-
-            const { error: updateError } = await supabaseAdmin
-                .from('rentals')
-                .update({
-                    status: 'approved',
-                    waiver_signed: true,
-                    contract_signed: true,
-                    stripe_payment_intent_id: 'mock_payment_intent_' + rentalId
-                })
-                .eq('id', rentalId);
-
-            if (updateError) {
-                console.error("Database Update Error:", updateError);
-                throw updateError;
-            }
-
-            console.log("Rental successfully approved via Stripe mock standby mode:", rentalId);
-
-            // 3. Trigger Emails (Non-blocking)
-            const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-            fetch(`${baseUrl}/api/send-email`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 'status_change', bookingId: rentalId })
-            }).catch(err => console.error("Renter Email Failed:", err));
-
-            fetch(`${baseUrl}/api/send-email`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 'new_booking_confirmed', bookingId: rentalId })
-            }).catch(err => console.error("Owner Email Failed:", err));
-
-            return NextResponse.json({ success: true, rentalId });
+        if (!sessionId || typeof sessionId !== 'string') {
+            return jsonError('Session ID required', 400);
         }
 
-        if (!process.env.STRIPE_SECRET_KEY) {
-            return NextResponse.json({ error: 'Stripe Secret Key missing' }, { status: 500 });
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) {
+            return jsonError('Unauthorized', 401);
+        }
+
+        const supabaseAdmin = createAdminClient();
+        const stripePaused = isStripePaused();
+
+        if (isMockSessionId(sessionId)) {
+            const rentalId = parseMockRentalId(sessionId);
+            const { data: rental } = rentalId
+                ? await supabaseAdmin
+                    .from('rentals')
+                    .select('id, renter_id, status')
+                    .eq('id', rentalId)
+                    .maybeSingle()
+                : { data: null };
+
+            const mockAuth = authorizeMockSessionApproval({
+                sessionId,
+                stripePaused,
+                user,
+                rental,
+            });
+
+            if (!mockAuth.ok) {
+                return jsonError(mockAuth.error, mockAuth.status);
+            }
+
+            const result = await approveRental(
+                supabaseAdmin,
+                mockAuth.rentalId,
+                'mock_payment_intent_' + mockAuth.rentalId
+            );
+
+            return NextResponse.json({
+                success: true,
+                rentalId: mockAuth.rentalId,
+                alreadyUpdated: result.alreadyUpdated,
+            });
+        }
+
+        if (stripePaused || !process.env.STRIPE_SECRET_KEY) {
+            return jsonError('Stripe Secret Key missing', 500);
         }
 
         const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-
-        // 1. Verify Session
         const session = await stripe.checkout.sessions.retrieve(sessionId);
-        console.log("Stripe Session Status:", session.payment_status, session.status);
 
-        if (!session || (session.payment_status !== 'paid' && session.status !== 'complete')) {
-            console.error("Payment not successful:", session.payment_status);
-            return NextResponse.json({ error: `Payment not successful: ${session.payment_status}` }, { status: 400 });
+        const rentalId = session?.metadata?.rentalId;
+        const { data: rental } = rentalId
+            ? await supabaseAdmin
+                .from('rentals')
+                .select('id, renter_id, status, total_price')
+                .eq('id', rentalId)
+                .maybeSingle()
+            : { data: null };
+
+        const verification = verifyPaidCheckoutSession({
+            session,
+            user,
+            rental,
+            expectedAmountCents: rental ? dollarsToCents(rental.total_price) : null,
+        });
+
+        if (!verification.ok) {
+            return jsonError(verification.error, verification.status);
         }
 
-        const rentalId = session.metadata?.rentalId;
-        if (!rentalId) {
-            console.error("No rental ID in session metadata:", session.metadata);
-            return NextResponse.json({ error: 'No rental ID in metadata' }, { status: 400 });
-        }
+        const result = await approveRental(
+            supabaseAdmin,
+            verification.rentalId,
+            session.payment_intent
+        );
 
-        // 2. Update Rental Status if not already updated
-        // First check current status to avoid redundant triggers
-        const { data: currentRental } = await supabaseAdmin
-            .from('rentals')
-            .select('status')
-            .eq('id', rentalId)
-            .single();
-
-        if (currentRental?.status === 'approved' || currentRental?.status === 'active') {
-            return NextResponse.json({ success: true, rentalId, alreadyUpdated: true });
-        }
-
-        const { error: updateError } = await supabaseAdmin
-            .from('rentals')
-            .update({
-                status: 'approved',
-                waiver_signed: true,
-                contract_signed: true,
-                stripe_payment_intent_id: session.payment_intent // Save for refunds
-            })
-            .eq('id', rentalId);
-
-        if (updateError) {
-            console.error("Database Update Error:", updateError);
-            throw updateError;
-        }
-
-        console.log("Rental successfully updated to approved:", rentalId);
-
-        // 3. Trigger Emails (Non-blocking)
-        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-
-        // Notify Renter (Approved)
-        fetch(`${baseUrl}/api/send-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'status_change', bookingId: rentalId })
-        }).catch(err => console.error("Renter Email Failed:", err));
-
-        // Notify Owner (Confirmed)
-        fetch(`${baseUrl}/api/send-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'new_booking_confirmed', bookingId: rentalId })
-        }).catch(err => console.error("Owner Email Failed:", err));
-
-        return NextResponse.json({ success: true, rentalId });
-
+        return NextResponse.json({
+            success: true,
+            rentalId: verification.rentalId,
+            alreadyUpdated: result.alreadyUpdated,
+        });
     } catch (err) {
-        console.error("Payment Verification Error:", err);
+        console.error('Payment Verification Error:', err);
         return NextResponse.json({ error: err.message }, { status: 500 });
     }
 }

@@ -32,8 +32,8 @@ export default function InboxClient({ currentUser, messages: initialMessages }) 
 
                 if (message) {
                     // Fetch sender/receiver manually
-                    const { data: sender } = await supabase.from('profiles').select('email, first_name').eq('id', message.sender_id).single();
-                    const { data: receiver } = await supabase.from('profiles').select('email, first_name').eq('id', message.receiver_id).single();
+                    const { data: sender } = await supabase.from('related_profiles').select('email, first_name').eq('id', message.sender_id).single();
+                    const { data: receiver } = await supabase.from('related_profiles').select('email, first_name').eq('id', message.receiver_id).single();
 
                     const enrichedMessage = {
                         ...message,
