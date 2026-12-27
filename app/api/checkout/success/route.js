@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { sendBookingStatusEmail } from '@/utils/emailNotifications';
 
 export async function POST(request) {
     try {
@@ -25,7 +26,7 @@ export async function POST(request) {
             // 2. Update Rental Status if not already updated
             const { data: currentRental } = await supabaseAdmin
                 .from('rentals')
-                .select('status')
+                .select('status, renter_id')
                 .eq('id', rentalId)
                 .single();
 
@@ -50,18 +51,16 @@ export async function POST(request) {
 
             console.log("Rental successfully approved via Stripe mock standby mode:", rentalId);
 
-            // 3. Trigger Emails (Non-blocking)
-            const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-            fetch(`${baseUrl}/api/send-email`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 'status_change', bookingId: rentalId })
+            sendBookingStatusEmail({
+                bookingId: rentalId,
+                type: 'status_change',
+                actorUserId: currentRental?.renter_id,
             }).catch(err => console.error("Renter Email Failed:", err));
 
-            fetch(`${baseUrl}/api/send-email`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 'new_booking_confirmed', bookingId: rentalId })
+            sendBookingStatusEmail({
+                bookingId: rentalId,
+                type: 'new_booking_confirmed',
+                actorUserId: currentRental?.renter_id,
             }).catch(err => console.error("Owner Email Failed:", err));
 
             return NextResponse.json({ success: true, rentalId });
@@ -92,7 +91,7 @@ export async function POST(request) {
         // First check current status to avoid redundant triggers
         const { data: currentRental } = await supabaseAdmin
             .from('rentals')
-            .select('status')
+            .select('status, renter_id')
             .eq('id', rentalId)
             .single();
 
@@ -117,21 +116,16 @@ export async function POST(request) {
 
         console.log("Rental successfully updated to approved:", rentalId);
 
-        // 3. Trigger Emails (Non-blocking)
-        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-
-        // Notify Renter (Approved)
-        fetch(`${baseUrl}/api/send-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'status_change', bookingId: rentalId })
+        sendBookingStatusEmail({
+            bookingId: rentalId,
+            type: 'status_change',
+            actorUserId: currentRental?.renter_id,
         }).catch(err => console.error("Renter Email Failed:", err));
 
-        // Notify Owner (Confirmed)
-        fetch(`${baseUrl}/api/send-email`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'new_booking_confirmed', bookingId: rentalId })
+        sendBookingStatusEmail({
+            bookingId: rentalId,
+            type: 'new_booking_confirmed',
+            actorUserId: currentRental?.renter_id,
         }).catch(err => console.error("Owner Email Failed:", err));
 
         return NextResponse.json({ success: true, rentalId });

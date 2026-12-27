@@ -1,47 +1,52 @@
 import { NextResponse } from 'next/server';
-import { sendEmail, messageNotificationHtml } from '@/utils/resend';
 import { createClient } from '@/utils/supabase/server';
-import { createAdminClient } from '@/utils/supabase/admin';
+import { authorizeMessageNotification } from '@/utils/emailSecurity';
+import {
+    sendMessageNotificationEmail,
+    userSharesConversationOrRental,
+} from '@/utils/emailNotifications';
 
 export async function POST(request) {
     try {
         const supabase = await createClient();
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-        if (!user) {
+        if (authError || !user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const { recipientId, senderName, itemName, messagePreview } = await request.json();
+        const body = await request.json().catch(() => ({}));
+        const recipientId = body?.recipientId;
+        const rentalId = body?.rentalId;
 
-        if (!recipientId) {
-            return NextResponse.json({ error: 'Recipient ID required' }, { status: 400 });
+        const isParticipant = recipientId
+            ? await userSharesConversationOrRental(supabase, user.id, recipientId)
+            : false;
+
+        const authz = authorizeMessageNotification({
+            user,
+            recipientId,
+            isParticipant,
+        });
+
+        if (!authz.ok) {
+            return NextResponse.json({ error: authz.error }, { status: authz.status });
         }
 
-        const adminClient = createAdminClient();
-        const { data: recipient } = await adminClient
-            .from('profiles')
-            .select('email')
-            .eq('id', recipientId)
-            .single();
-
-        if (!recipient?.email) {
-            return NextResponse.json({ error: 'Recipient not found' }, { status: 404 });
-        }
-
-        const result = await sendEmail({
-            to: recipient.email,
-            subject: `New message from ${senderName} on HobbyRent`,
-            html: messageNotificationHtml(senderName, itemName, messagePreview)
+        const result = await sendMessageNotificationEmail({
+            supabase,
+            user,
+            recipientId,
+            rentalId,
         });
 
         if (result.success) {
             return NextResponse.json({ success: true });
-        } else {
-            return NextResponse.json({ error: result.error }, { status: 500 });
         }
+
+        return NextResponse.json({ error: result.error }, { status: result.status || 500 });
     } catch (error) {
         console.error('Message notification error:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }

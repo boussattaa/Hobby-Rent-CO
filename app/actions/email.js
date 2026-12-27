@@ -1,40 +1,44 @@
 'use server';
 
-import { resend } from '@/utils/resend';
+import { createClient } from '@/utils/supabase/server';
+import { authorizeMessageNotification } from '@/utils/emailSecurity';
+import {
+    sendMessageNotificationEmail,
+    userSharesConversationOrRental,
+} from '@/utils/emailNotifications';
 
-export async function sendNewMessageEmail({ to, senderName, messagePreview, link }) {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn('Skipping email: Missing RESEND_API_KEY');
-    return { error: 'Missing API Key' };
+export async function sendNewMessageEmail({ recipientId, rentalId }) {
+  const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return { error: 'Unauthorized' };
   }
 
-  try {
-    const { data, error } = await resend.emails.send({
-      from: 'HobbyRent <noreply@hobbyrent.com>',
-      to: [to], // In test mode, this must be the account owner's email usually
-      subject: `New message from ${senderName}`,
-      html: `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2>You have a new message!</h2>
-          <p><strong>${senderName}</strong> sent you a message:</p>
-          <blockquote style="background: #f9f9f9; padding: 15px; border-left: 4px solid #ccc;">
-            "${messagePreview}"
-          </blockquote>
-          <a href="${link}" style="display: inline-block; background: #2563eb; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; margin-top: 20px;">
-            Reply Now
-          </a>
-        </div>
-      `,
-    });
+  const isParticipant = recipientId
+    ? await userSharesConversationOrRental(supabase, user.id, recipientId)
+    : false;
 
-    if (error) {
-      console.error('Resend Error:', error);
-      return { error: error.message };
-    }
+  const authz = authorizeMessageNotification({
+    user,
+    recipientId,
+    isParticipant,
+  });
 
-    return { success: true, data };
-  } catch (err) {
-    console.error('Email Exception:', err);
-    return { error: err.message };
+  if (!authz.ok) {
+    return { error: authz.error };
   }
+
+  const result = await sendMessageNotificationEmail({
+    supabase,
+    user,
+    recipientId,
+    rentalId,
+  });
+
+  if (!result.success) {
+    return { error: result.error };
+  }
+
+  return { success: true };
 }

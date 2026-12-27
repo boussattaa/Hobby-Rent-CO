@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@/utils/supabase/client';
 
+import { sendNewMessageEmail } from '@/app/actions/email';
 import { markMessagesAsRead } from '@/app/inbox/actions';
 
 export default function ChatWindow({ currentUser, receiverId, receiverName, rentalId, isOpen, onClose }) {
@@ -110,19 +111,13 @@ export default function ChatWindow({ currentUser, receiverId, receiverName, rent
             // Replace temp message with real one if needed, or rely on fetch
             setMessages(prev => prev.map(m => m.id.startsWith('temp-') && m.content === msg.content ? data : m));
 
-            // Look up the recipient email on the server so the client never needs it
-            fetch('/api/email/message-notification', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            // Send Email Notification using server-side recipient lookup
+            if (receiverId) {
+                sendNewMessageEmail({
                     recipientId: receiverId,
-                    senderName: currentUser.user_metadata?.first_name || currentUser.email,
-                    itemName: 'HobbyRent',
-                    messagePreview: newMessage.trim()
-                })
-            }).catch((notifyError) => {
-                console.error('Message notification failed:', notifyError);
-            });
+                    rentalId: effectiveRentalId || null,
+                });
+            }
         }
     };
 

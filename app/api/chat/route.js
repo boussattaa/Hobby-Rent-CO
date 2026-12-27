@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import OpenAI from 'openai';
 import { createClient } from '@/utils/supabase/server';
 import { sendEmail } from '@/utils/resend';
+import { clipText, escapeHtml, isLikelyEmail } from '@/utils/emailSecurity';
 
 // Simple in-memory rate limiter (resets on cold start, suitable for edge/serverless)
 // For production scale, use Vercel KV or Upstash Redis
@@ -255,6 +256,15 @@ async function captureLeadTool(name, email, phone, message) {
       console.warn('ADMIN_EMAIL env var not set — skipping lead email notification');
     } else {
 
+    const safeName = escapeHtml(clipText(name, 80));
+    const safeEmail = escapeHtml(clipText(email, 120));
+    const safePhone = escapeHtml(clipText(phone || 'Not provided', 40));
+    const safeMessage = escapeHtml(clipText(message, 2000));
+    const mailtoHref = isLikelyEmail(email) ? `mailto:${encodeURIComponent(String(email).trim())}` : '';
+    const emailCell = mailtoHref
+      ? `<a href="${escapeHtml(mailtoHref)}" style="color: #3b82f6; text-decoration: none;">${safeEmail}</a>`
+      : safeEmail;
+
     const emailHtml = `
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px; background: #ffffff; color: #1e293b;">
         <h2 style="color: #3b82f6; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-top: 0;">New Lead Captured 🎯</h2>
@@ -262,20 +272,20 @@ async function captureLeadTool(name, email, phone, message) {
         <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
           <tr>
             <td style="padding: 10px 0; font-weight: bold; width: 120px; border-bottom: 1px solid #f1f5f9;">Name:</td>
-            <td style="padding: 10px 0; border-bottom: 1px solid #f1f5f9;">${name}</td>
+            <td style="padding: 10px 0; border-bottom: 1px solid #f1f5f9;">${safeName}</td>
           </tr>
           <tr>
             <td style="padding: 10px 0; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Email:</td>
-            <td style="padding: 10px 0; border-bottom: 1px solid #f1f5f9;"><a href="mailto:${email}" style="color: #3b82f6; text-decoration: none;">${email}</a></td>
+            <td style="padding: 10px 0; border-bottom: 1px solid #f1f5f9;">${emailCell}</td>
           </tr>
           <tr>
             <td style="padding: 10px 0; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Phone:</td>
-            <td style="padding: 10px 0; border-bottom: 1px solid #f1f5f9;">${phone || 'Not provided'}</td>
+            <td style="padding: 10px 0; border-bottom: 1px solid #f1f5f9;">${safePhone}</td>
           </tr>
           <tr style="vertical-align: top;">
             <td style="padding: 10px 0; font-weight: bold; padding-top: 15px;">Message:</td>
             <td style="padding: 10px 0; padding-top: 15px;">
-              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; white-space: pre-wrap; margin: 0; font-family: inherit; font-size: 0.95rem; color: #334155;">${message}</div>
+              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; white-space: pre-wrap; margin: 0; font-family: inherit; font-size: 0.95rem; color: #334155;">${safeMessage}</div>
             </td>
           </tr>
         </table>
@@ -287,7 +297,7 @@ async function captureLeadTool(name, email, phone, message) {
 
         const { success, error } = await sendEmail({
           to: recipient,
-          subject: `[GearBuddy Lead] ${name} is interested!`,
+          subject: `[GearBuddy Lead] ${clipText(name, 80)} is interested!`,
           html: emailHtml
         });
         return {
