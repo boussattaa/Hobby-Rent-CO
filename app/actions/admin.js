@@ -3,8 +3,23 @@
 import { createClient } from '@/utils/supabase/server';
 import { revalidatePath } from 'next/cache';
 
-export async function verifyUser(userId) {
+async function requireAdmin() {
     const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('Unauthorized');
+
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('is_admin')
+        .eq('id', user.id)
+        .single();
+
+    if (!profile?.is_admin) throw new Error('Unauthorized');
+    return supabase;
+}
+
+export async function verifyUser(userId) {
+    const supabase = await requireAdmin();
 
     const { error } = await supabase
         .from('profiles')
@@ -21,7 +36,7 @@ export async function verifyUser(userId) {
 }
 
 export async function rejectUser(userId) {
-    const supabase = await createClient();
+    const supabase = await requireAdmin();
 
     const { error } = await supabase
         .from('profiles')

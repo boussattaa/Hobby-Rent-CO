@@ -56,8 +56,8 @@ export default function RentalDetailsPage({ params }) {
             // 2. Fetch Related Data Manually
             const [itemRes, renterRes, ownerRes] = await Promise.all([
                 supabase.from('items').select('id, name, image_url, price, location, owner_id').eq('id', rentalData.item_id).single(),
-                supabase.from('profiles').select('id, first_name, email, is_verified').eq('id', rentalData.renter_id).single(),
-                supabase.from('profiles').select('id, first_name, email, is_verified').eq('id', rentalData.owner_id).single()
+                supabase.from('related_profiles').select('id, first_name, email, is_verified').eq('id', rentalData.renter_id).single(),
+                supabase.from('related_profiles').select('id, first_name, email, is_verified').eq('id', rentalData.owner_id).single()
             ]);
 
             const enrichedRental = {

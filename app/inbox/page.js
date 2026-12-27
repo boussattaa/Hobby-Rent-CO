@@ -39,7 +39,7 @@ export default async function InboxPage() {
         });
 
         const { data: profiles } = await supabase
-            .from('profiles')
+            .from('related_profiles')
             .select('id, email, first_name')
             .in('id', [...userIds]);
 

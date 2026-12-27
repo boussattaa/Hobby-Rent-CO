@@ -45,6 +45,7 @@ export default function Navbar({ user }) {
         const { data } = await supabase
           .from('notifications')
           .select('*')
+          .eq('user_id', user.id)
           .eq('is_read', false)
           .order('created_at', { ascending: false });
         if (data) setNotifications(data);

@@ -8,7 +8,7 @@ export async function generateMetadata({ params }) {
     const { id } = await params;
     const supabase = await createClient();
     const { data: profile } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('first_name')
         .eq('id', id)
         .single();
@@ -41,7 +41,7 @@ export default async function PublicProfilePage({ params }) {
 
     // Get user profile
     const { data: profile, error: profileError } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('id, first_name, last_name, is_verified, bio, social_links, created_at, id_verified_status')
         .eq('id', id)
         .single();

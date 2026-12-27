@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
 import { sendEmail, messageNotificationHtml } from '@/utils/resend';
 import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
 
 export async function POST(request) {
     try {
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+
+        if (!user) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
         const { recipientId, senderName, itemName, messagePreview } = await request.json();
 
         if (!recipientId) {
             return NextResponse.json({ error: 'Recipient ID required' }, { status: 400 });
         }
 
-        const supabase = await createClient();
-
-        // Get recipient's email
-        const { data: recipient } = await supabase
+        const adminClient = createAdminClient();
+        const { data: recipient } = await adminClient
             .from('profiles')
             .select('email')
             .eq('id', recipientId)

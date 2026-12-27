@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { stripe } from '@/utils/stripe';
 import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
 
 export async function POST(request) {
     try {
@@ -16,7 +17,8 @@ export async function POST(request) {
         if (isStripePaused) {
             console.log("Stripe is in PAUSE/STANDBY mode. Auto-approving verification in Supabase.");
 
-            const { error: profileError } = await supabase
+            const adminClient = createAdminClient();
+            const { error: profileError } = await adminClient
                 .from('profiles')
                 .update({
                     is_verified: true,

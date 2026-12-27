@@ -100,6 +100,41 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
     };
     checkAuth();
 
+    const loadAvailability = async () => {
+      const [availRes, bookedRes] = await Promise.all([
+        supabase
+          .from('item_availability')
+          .select('date')
+          .eq('item_id', id),
+        supabase
+          .from('item_booked_dates')
+          .select('start_date, end_date')
+          .eq('item_id', id)
+      ]);
+
+      const blockedSet = new Set();
+
+      if (availRes.data) {
+        availRes.data.forEach(r => blockedSet.add(r.date));
+      }
+
+      if (bookedRes.data) {
+        bookedRes.data.forEach(rental => {
+          let current = new Date(rental.start_date);
+          const end = new Date(rental.end_date);
+
+          while (current <= end) {
+            blockedSet.add(current.toISOString().split('T')[0]);
+            current.setDate(current.getDate() + 1);
+          }
+        });
+      }
+
+      setBlockedDates(blockedSet);
+    };
+
+    loadAvailability();
+
     // If we already have the item from Server (initialItem) or Mock DB, don't fetch
     if (item) return;
 
@@ -107,59 +142,33 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
       setLoading(true);
       const { data, error } = await supabase
         .from('items')
-        .select('*, profiles:owner_id(email)')
+        .select('*')
         .eq('id', id)
         .single();
 
       if (data) {
+        let ownerProfile = null;
+        if (data.owner_id) {
+          const { data: publicOwner } = await supabase
+            .from('public_profiles')
+            .select('id, first_name, is_verified')
+            .eq('id', data.owner_id)
+            .single();
+          ownerProfile = publicOwner;
+        }
+
         setItem({
           ...data,
           price: Number(data.price || 0),
           hourly_rate: Number(data.hourly_rate || 0),
           weekend_price: data.weekend_price ? Number(data.weekend_price) : null,
-          ownerEmail: data.profiles?.email
+          profiles: ownerProfile
         });
         setItemsOwnerId(data.owner_id);
 
         // Set initial Booking Mode
         if (data.price_type === 'hourly') setBookingMode('hourly');
         else setBookingMode('daily');
-
-        // Fetch Availability (Manual Blocks + Paid Rentals)
-        const [availRes, rentalsRes] = await Promise.all([
-          supabase
-            .from('item_availability')
-            .select('date')
-            .eq('item_id', id),
-          supabase
-            .from('rentals')
-            .select('start_date, end_date')
-            .eq('item_id', id)
-            .in('status', ['approved', 'active', 'completed'])
-        ]);
-
-        const blockedSet = new Set();
-
-        // 1. Add Manual Blocks
-        if (availRes.data) {
-          availRes.data.forEach(r => blockedSet.add(r.date));
-        }
-
-        // 2. Add Rental Blocks (Approved/Paid only)
-        if (rentalsRes.data) {
-          rentalsRes.data.forEach(rental => {
-            let current = new Date(rental.start_date);
-            const end = new Date(rental.end_date);
-
-            // Iterate through dates (naive UTC/Date handling safe for YYYY-MM-DD in JS if consistent)
-            while (current <= end) {
-              blockedSet.add(current.toISOString().split('T')[0]);
-              current.setDate(current.getDate() + 1);
-            }
-          });
-        }
-
-        setBlockedDates(blockedSet);
       }
       if (error) console.error('Error fetching item:', error);
       setLoading(false);
@@ -781,7 +790,7 @@ export default function ItemClient({ id, initialItem, similarItems = [] }) {
         currentUser={currentUser}
         receiverId={itemsOwnerId}
         receiverName={item.profiles?.first_name || 'Owner'}
-        receiverEmail={item.profiles?.email || item.ownerEmail}
+        receiverEmail={null}
         rentalId={null}
         isOpen={isChatOpen}
         onClose={() => setIsChatOpen(false)}

@@ -35,7 +35,7 @@ export default async function DashboardPage() {
 
         // Fetch Renters
         const renterIds = [...new Set(rentalsData.map(r => r.renter_id))];
-        const { data: renters } = await supabase.from('profiles').select('id, first_name, email, is_verified').in('id', renterIds);
+        const { data: renters } = await supabase.from('related_profiles').select('id, first_name, email, is_verified').in('id', renterIds);
         const rentersMap = new Map(renters?.map(u => [u.id, u]) || []);
 
         enrichedRentals = rentalsData.map(r => ({
@@ -80,7 +80,7 @@ export default async function DashboardPage() {
         ])];
 
         const { data: profiles } = await supabase
-            .from('profiles')
+            .from('related_profiles')
             .select('id, email, first_name')
             .in('id', userIds);
 
