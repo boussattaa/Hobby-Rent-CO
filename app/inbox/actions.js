@@ -1,6 +1,6 @@
 'use server';
 
-import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { createAdminClient } from '@/utils/supabase/admin';
 import { createClient } from '@/utils/supabase/server';
 import { revalidatePath } from 'next/cache';
 
@@ -10,13 +10,10 @@ export async function deleteConversation(otherUserId) {
 
     if (!user) return { success: false, message: 'Not authenticated' };
 
-    // Use Admin Client to bypass RLS for "soft delete" updates on rows we don't own
-    const supabaseAdmin = createAdminClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL,
-        process.env.SUPABASE_SERVICE_ROLE_KEY
-    );
-
     try {
+        // Use Admin Client to bypass RLS for "soft delete" updates on rows we don't own
+        const supabaseAdmin = createAdminClient();
+
         // Soft delete messages where I am the sender
         const { error: senderError } = await supabaseAdmin
             .from('messages')
